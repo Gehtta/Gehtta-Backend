@@ -161,18 +161,13 @@ one-way fingerprint is kept, so one NIN can't open two accounts.
   the same amount. The 70/30 split and real restaurants are still to be built.
 - **Match/Pop mutual-rating threshold** (7/10, in `events.service.ts`) is a
   clearly-marked placeholder, worth revisiting with real event data.
-  **The quiz scoring is no longer a placeholder** — `quiz.ts` is now built
-  directly against the real `quiz-questions.ts` content (all 10 questions,
-  weighted across 7 dimensions: curiosity, warmth, ambition, groundedness,
-  adventurousness, presence, pace), and was actually run and verified
-  end-to-end in this build (not just typechecked) — three different answer
-  patterns produced correctly differentiated headlines and tags. One honest
-  caveat: **Pace has the thinnest signal** of the 7 dimensions, since only
-  5 of the 40 answer options touch it at all (the question set wasn't
-  originally designed with a "pace" dimension in mind). It still works
-  correctly — maxes out at 100 like any other dimension — it just takes a
-  more consistent answer pattern to get there. If Pace matters a lot for
-  future matching features, a dedicated question would strengthen it.
+- **Quiz scoring** lives in `quiz.ts`. All ten answers add points to seven
+  qualities, and each quality is then scored out of 100 by where its total sits
+  among every possible set of answers, so 50 is the middle. That keeps it fair,
+  since some qualities come up in more questions than others. The top two decide
+  the style, which gives 42 different results. The frontend's `src/lib/style.ts`
+  is a copy, so change both together. It describes someone's answers. It isn't a
+  tested personality measure.
 - **Tests cover the critical rules only**: money, sessions, call rooms, photo
   privacy, and the 18+ and ID checks.
 - **CORS is wide open to a single `CLIENT_URL`** — fine for one frontend origin.

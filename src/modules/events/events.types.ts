@@ -24,5 +24,5 @@ export const createEventSchema = z
 export const submitRatingSchema = z.object({
   rateeId: z.string().uuid(),
   score: z.number().int().min(1).max(10),
-  traits: z.array(z.string()).max(5).default([]),
+  traits: z.array(z.string()).max(6).default([]),
 });

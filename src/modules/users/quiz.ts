@@ -1,20 +1,10 @@
 /**
- * Real compatibility scoring — built directly against the frontend's
- * quiz-questions.ts. If that file changes (questions reordered, options
- * reworded, new questions added), QUIZ_QUESTIONS and WEIGHTS below need to
- * be updated together, since the weights are matched by exact option text.
+ * Compatibility scoring. The frontend's src/lib/style.ts holds the same
+ * questions, weights and wording so she sees her result at once; this copy is
+ * the one that counts. Change both together.
  */
 
-export type Dimension =
-  | "curiosity"
-  | "warmth"
-  | "ambition"
-  | "groundedness"
-  | "adventurousness"
-  | "presence"
-  | "pace";
-
-export const DIMENSIONS: Dimension[] = [
+export const QUALITIES = [
   "curiosity",
   "warmth",
   "ambition",
@@ -22,127 +12,177 @@ export const DIMENSIONS: Dimension[] = [
   "adventurousness",
   "presence",
   "pace",
-];
+] as const;
 
-// Source of truth, copied from the frontend's quiz-questions.ts — kept here
-// so answers can be validated against real option text server-side.
+export type Quality = (typeof QUALITIES)[number];
+
 export const QUIZ_QUESTIONS: { question: string; options: string[] }[] = [
-  { question: "What are you most open to discovering?", options: ["A real friendship", "A lasting partnership", "Someone who surprises me", "A connection that grows slowly"] },
-  { question: "What kind of support feels right?", options: ["A listening ear", "Practical help", "A nudge forward", "Time to think"] },
-  { question: "What makes you feel most understood?", options: ["Being listened to closely", "Shared laughter", "Helpful actions", "Honest words"] },
-  { question: "In a group, your natural role is...", options: ["The listener", "The connector", "The storyteller", "The calm anchor"] },
-  { question: "Your best conversations tend to be...", options: ["Thoughtful and curious", "Light and playful", "Big-picture and bold", "Gentle and personal"] },
-  { question: "A little disagreement is best handled by...", options: ["Talking it through kindly", "Taking a pause first", "Finding common ground", "Being direct but fair"] },
-  { question: "Your ideal first evening feels like...", options: ["Deep one-on-one talks", "A lively group", "Somewhere quiet", "Trying something new"] },
-  { question: "What quality earns your attention first?", options: ["Kindness", "Confidence", "Humour", "Curiosity"] },
-  { question: "You feel most cared for when someone...", options: ["Remembers small details", "Makes time for you", "Encourages your goals", "Shows up when it matters"] },
-  { question: "What helps you trust someone?", options: ["Consistency", "Honesty", "Emotional maturity", "Respect for boundaries"] },
+  {
+    question: "What are you most open to discovering?",
+    options: [
+      "A real friendship",
+      "A lasting partnership",
+      "Someone who surprises me",
+      "A connection that grows slowly",
+    ],
+  },
+  {
+    question: "What kind of support feels right?",
+    options: ["A listening ear", "Practical help", "A nudge forward", "Time to think"],
+  },
+  {
+    question: "What makes you feel most understood?",
+    options: ["Being listened to closely", "Shared laughter", "Helpful actions", "Honest words"],
+  },
+  {
+    question: "In a group, your natural role is...",
+    options: ["The listener", "The connector", "The storyteller", "The calm anchor"],
+  },
+  {
+    question: "Your best conversations tend to be...",
+    options: ["Thoughtful and curious", "Light and playful", "Big-picture and bold", "Gentle and personal"],
+  },
+  {
+    question: "A little disagreement is best handled by...",
+    options: [
+      "Talking it through kindly",
+      "Taking a pause first",
+      "Finding common ground",
+      "Being direct but fair",
+    ],
+  },
+  {
+    question: "Your ideal first evening feels like...",
+    options: ["Deep one-on-one talks", "A lively group", "Somewhere quiet", "Trying something new"],
+  },
+  {
+    question: "What quality earns your attention first?",
+    options: ["Kindness", "Confidence", "Humour", "Curiosity"],
+  },
+  {
+    question: "You feel most cared for when someone...",
+    options: [
+      "Remembers small details",
+      "Makes time for you",
+      "Encourages your goals",
+      "Shows up when it matters",
+    ],
+  },
+  {
+    question: "What helps you trust someone?",
+    options: ["Consistency", "Honesty", "Emotional maturity", "Respect for boundaries"],
+  },
 ];
 
-// Each option contributes weighted points to 1–3 dimensions. Every
-// dimension is purely additive (0+) — an option that signals "wants to
-// take things slow" simply contributes nothing to `pace` rather than a
-// negative number, so low pace is just "few pace points accumulated."
-type Weights = Partial<Record<Dimension, number>>;
-
-const WEIGHTS: Weights[][] = [
+// What each answer says about a person, in the same order as the questions and
+// options in QUIZ_QUESTIONS.
+const WEIGHTS: Partial<Record<Quality, number>>[][] = [
   // Q1: What are you most open to discovering?
   [
-    { warmth: 3, groundedness: 1 },                    // A real friendship
-    { pace: 3, ambition: 1, groundedness: 1 },          // A lasting partnership
-    { curiosity: 2, adventurousness: 3 },               // Someone who surprises me
-    { groundedness: 2, presence: 2 },                   // A connection that grows slowly
+    { warmth: 3, groundedness: 1 }, // A real friendship
+    { pace: 3, groundedness: 1 }, // A lasting partnership
+    { curiosity: 2, adventurousness: 3 }, // Someone who surprises me
+    { groundedness: 2, presence: 2 }, // A connection that grows slowly
   ],
   // Q2: What kind of support feels right?
   [
-    { warmth: 3, presence: 2 },                         // A listening ear
-    { groundedness: 2, ambition: 2 },                   // Practical help
-    { ambition: 3, adventurousness: 1 },                // A nudge forward
-    { groundedness: 2, presence: 1 },                   // Time to think
+    { warmth: 3, presence: 2 }, // A listening ear
+    { groundedness: 2, ambition: 2 }, // Practical help
+    { ambition: 3, adventurousness: 1 }, // A nudge forward
+    { groundedness: 2, presence: 1 }, // Time to think
   ],
   // Q3: What makes you feel most understood?
   [
-    { warmth: 2, presence: 3 },                         // Being listened to closely
-    { warmth: 2, adventurousness: 1 },                  // Shared laughter
-    { groundedness: 2, ambition: 1 },                   // Helpful actions
-    { groundedness: 2, ambition: 1 },                   // Honest words
+    { warmth: 2, presence: 3 }, // Being listened to closely
+    { warmth: 2, adventurousness: 1 }, // Shared laughter
+    { groundedness: 2, ambition: 1 }, // Helpful actions
+    { pace: 2, groundedness: 1 }, // Honest words
   ],
   // Q4: In a group, your natural role is...
   [
-    { warmth: 3, presence: 2 },                         // The listener
-    { warmth: 2, curiosity: 1, adventurousness: 1 },    // The connector
-    { adventurousness: 2, curiosity: 1, ambition: 1 },  // The storyteller
-    { groundedness: 3, presence: 1 },                   // The calm anchor
+    { warmth: 3, presence: 2 }, // The listener
+    { warmth: 2, curiosity: 1, adventurousness: 1 }, // The connector
+    { adventurousness: 2, curiosity: 1, ambition: 1 }, // The storyteller
+    { groundedness: 3, presence: 1 }, // The calm anchor
   ],
   // Q5: Your best conversations tend to be...
   [
-    { curiosity: 3, presence: 1 },                      // Thoughtful and curious
-    { adventurousness: 2, warmth: 1 },                  // Light and playful
-    { ambition: 3, curiosity: 1 },                      // Big-picture and bold
-    { warmth: 3, presence: 1 },                         // Gentle and personal
+    { curiosity: 3, presence: 1 }, // Thoughtful and curious
+    { adventurousness: 2, warmth: 1 }, // Light and playful
+    { ambition: 3, curiosity: 1 }, // Big-picture and bold
+    { warmth: 3, presence: 1 }, // Gentle and personal
   ],
   // Q6: A little disagreement is best handled by...
   [
-    { warmth: 3, groundedness: 1 },                     // Talking it through kindly
-    { groundedness: 3, presence: 1 },                   // Taking a pause first
-    { warmth: 2, groundedness: 1, ambition: 1 },        // Finding common ground
-    { ambition: 2, pace: 2 },                           // Being direct but fair
+    { warmth: 3, groundedness: 1 }, // Talking it through kindly
+    { groundedness: 3, presence: 1 }, // Taking a pause first
+    { warmth: 2, groundedness: 1, ambition: 1 }, // Finding common ground
+    { ambition: 2, pace: 2 }, // Being direct but fair
   ],
   // Q7: Your ideal first evening feels like...
   [
-    { presence: 3, warmth: 1 },                         // Deep one-on-one talks
-    { adventurousness: 2, warmth: 1 },                  // A lively group
-    { groundedness: 2, presence: 1 },                   // Somewhere quiet
-    { adventurousness: 3, curiosity: 2 },               // Trying something new
+    { presence: 3, warmth: 1 }, // Deep one-on-one talks
+    { adventurousness: 2, warmth: 1 }, // A lively group
+    { groundedness: 2, presence: 1 }, // Somewhere quiet
+    { adventurousness: 3, curiosity: 2 }, // Trying something new
   ],
   // Q8: What quality earns your attention first?
   [
-    { warmth: 3 },                                      // Kindness
-    { ambition: 3, pace: 1 },                           // Confidence
-    { adventurousness: 2, warmth: 1 },                  // Humour
-    { curiosity: 3 },                                   // Curiosity
+    { warmth: 3 }, // Kindness
+    { ambition: 3, pace: 1 }, // Confidence
+    { adventurousness: 2, warmth: 1 }, // Humour
+    { curiosity: 3 }, // Curiosity
   ],
   // Q9: You feel most cared for when someone...
   [
-    { presence: 3, warmth: 1 },                         // Remembers small details
-    { presence: 2, warmth: 2 },                         // Makes time for you
-    { ambition: 3, warmth: 1 },                         // Encourages your goals
-    { groundedness: 2, warmth: 1, pace: 1 },            // Shows up when it matters
+    { presence: 3, warmth: 1 }, // Remembers small details
+    { presence: 2, warmth: 2 }, // Makes time for you
+    { ambition: 3, warmth: 1 }, // Encourages your goals
+    { groundedness: 2, warmth: 1, pace: 1 }, // Shows up when it matters
   ],
   // Q10: What helps you trust someone?
   [
-    { groundedness: 3 },                                // Consistency
-    { groundedness: 2, pace: 1 },                       // Honesty
-    { groundedness: 2, presence: 1 },                   // Emotional maturity
-    { groundedness: 2, warmth: 1 },                     // Respect for boundaries
+    { groundedness: 3 }, // Consistency
+    { pace: 2, groundedness: 1 }, // Honesty
+    { groundedness: 2, presence: 1 }, // Emotional maturity
+    { groundedness: 2, warmth: 1 }, // Respect for boundaries
   ],
 ];
 
-// The max any user could score on each dimension, given this exact
-// question set — computed once so scores can be normalized to 0-100
-// fairly, since some dimensions (pace, in particular) have far fewer
-// points available across these 10 questions than others like warmth.
-const MAX_PER_DIMENSION: Record<Dimension, number> = DIMENSIONS.reduce((acc, dim) => {
-  acc[dim] = WEIGHTS.reduce((sum, questionOptions) => {
-    const maxForQuestion = Math.max(...questionOptions.map((w) => w[dim] ?? 0));
-    return sum + maxForQuestion;
-  }, 0);
-  return acc;
-}, {} as Record<Dimension, number>);
+/** How likely each total is for one quality, if every answer were a coin toss. */
+function chances(quality: Quality): number[] {
+  let spread = [1];
+  for (const options of WEIGHTS) {
+    const next: number[] = [];
+    for (const option of options) {
+      const points = option[quality] ?? 0;
+      spread.forEach((chance, total) => {
+        next[total + points] = (next[total + points] ?? 0) + chance / options.length;
+      });
+    }
+    spread = Array.from(next, (chance) => chance ?? 0);
+  }
+  return spread;
+}
 
-const HEADLINES: Record<Dimension, string> = {
-  curiosity: "You lead with calm curiosity.",
-  warmth: "You lead with quiet warmth.",
-  ambition: "You lead with quiet ambition.",
-  groundedness: "You lead with steady groundedness.",
-  adventurousness: "You lead with adventurous energy.",
-  presence: "You lead with real presence.",
-  pace: "You lead with clear intention.",
-};
+// Some qualities come up in more questions than others, so raw points aren't
+// comparable. A score is instead where the total sits among every possible set
+// of answers: 50 is the middle, 90 is higher than about 90% of them.
+const SCALE = Object.fromEntries(
+  QUALITIES.map((quality) => {
+    let below = 0;
+    const scores = chances(quality).map((chance) => {
+      const score = Math.round((below + chance / 2) * 100);
+      below += chance;
+      return score;
+    });
+    return [quality, scores];
+  }),
+) as Record<Quality, number[]>;
 
-const TAG_LABELS: Record<Dimension, string> = {
+export const LABELS: Record<Quality, string> = {
   curiosity: "Curious",
-  warmth: "Kind",
+  warmth: "Warm",
   ambition: "Ambitious",
   groundedness: "Grounded",
   adventurousness: "Adventurous",
@@ -150,50 +190,88 @@ const TAG_LABELS: Record<Dimension, string> = {
   pace: "Intentional",
 };
 
+const LEADS: Record<Quality, { title: string; text: string; lookFor: string }> = {
+  curiosity: {
+    title: "You lead with calm curiosity.",
+    text: "You ask the second question, not just the first. How someone thinks interests you more than how they look.",
+    lookFor: "someone who answers honestly, then asks you something back",
+  },
+  warmth: {
+    title: "You lead with quiet warmth.",
+    text: "People relax around you. You notice feelings early, and kindness is how you get close.",
+    lookFor: "someone who is kind to people who can do nothing for them",
+  },
+  ambition: {
+    title: "You lead with quiet ambition.",
+    text: "You like things to move forward. You're drawn to people with plans, and you want yours taken seriously.",
+    lookFor: "someone who is proud of your wins",
+  },
+  groundedness: {
+    title: "You lead with a steady heart.",
+    text: "You're steady, and you look for steady. Consistency says more to you than big words.",
+    lookFor: "someone who does what they said they would do",
+  },
+  adventurousness: {
+    title: "You lead with a sense of adventure.",
+    text: "You bring the spark. You'd rather try the new place, laugh about it and see where the night goes.",
+    lookFor: "someone who says yes before knowing the whole plan",
+  },
+  presence: {
+    title: "You lead with real presence.",
+    text: "You give people your full attention, and you notice when it comes back. One real talk beats ten small ones.",
+    lookFor: "someone who puts the phone away",
+  },
+  pace: {
+    title: "You lead with clear intention.",
+    text: "You know what you're here for, and you say it plainly. You'd rather find out early than wonder for months.",
+    lookFor: "someone who can tell you what they are looking for",
+  },
+};
+
+const SECONDS: Record<Quality, string> = {
+  curiosity: "You're curious too, so a conversation with you rarely stays on the surface.",
+  warmth: "There's real warmth there too, so people feel safe opening up to you.",
+  ambition: "You've got drive as well, and you like to see effort matched.",
+  groundedness: "You stay level when things get tense, which makes you easy to trust.",
+  adventurousness: "You've got a playful side too, so it never gets too serious.",
+  presence: "You listen closely as well, and people remember that about you.",
+  pace: "You're clear about what you want too, so nobody is left guessing.",
+};
+
+export type StyleResult = {
+  title: string;
+  text: string;
+  lookFor: string;
+  tags: string[];
+  /** Every quality, strongest first */
+  scores: { quality: Quality; label: string; score: number }[];
+};
+
 /**
- * `answers` maps question index ("0".."9") to the exact option text the
- * person picked — matching one of QUIZ_QUESTIONS[i].options verbatim.
- * Throws if an answer doesn't match, rather than silently ignoring it.
+ * The style comes from the strongest quality and the runner-up, so there are
+ * 42 different results. `answers` maps the question's position (0 to 9) to the
+ * exact text picked. All ten are needed, or the scores wouldn't be comparable.
  */
-export function scoreQuiz(answers: Record<string, string>): Record<Dimension, number> {
-  const raw: Record<Dimension, number> = DIMENSIONS.reduce(
-    (acc, dim) => ({ ...acc, [dim]: 0 }),
-    {} as Record<Dimension, number>
-  );
+export function styleFor(answers: Record<string, string>): StyleResult {
+  const totals = Object.fromEntries(QUALITIES.map((q) => [q, 0])) as Record<Quality, number>;
 
-  QUIZ_QUESTIONS.forEach((question, index) => {
-    const answer = answers[String(index)];
-    if (answer === undefined) return; // allow partial submissions; unanswered questions just contribute nothing
-
-    const optionIndex = question.options.indexOf(answer);
-    if (optionIndex === -1) {
-      throw new Error(`"${answer}" isn't a valid option for question ${index + 1}.`);
-    }
-
-    const weights = WEIGHTS[index][optionIndex];
-    for (const [dim, points] of Object.entries(weights)) {
-      raw[dim as Dimension] += points as number;
-    }
+  QUIZ_QUESTIONS.forEach(({ options }, index) => {
+    const picked = options.indexOf(answers[String(index)]);
+    if (picked === -1) throw new Error(`Question ${index + 1} needs one of its own answers.`);
+    for (const quality of QUALITIES) totals[quality] += WEIGHTS[index][picked][quality] ?? 0;
   });
 
-  const normalized = DIMENSIONS.reduce((acc, dim) => {
-    const max = MAX_PER_DIMENSION[dim];
-    acc[dim] = max > 0 ? Math.round((raw[dim] / max) * 100) : 0;
-    return acc;
-  }, {} as Record<Dimension, number>);
-
-  return normalized;
-}
-
-export function deriveHeadlineAndTags(scores: Record<Dimension, number>): {
-  headline: string;
-  tags: string[];
-} {
-  const ranked = DIMENSIONS.slice().sort((a, b) => scores[b] - scores[a]);
-  const topDimension = ranked[0] ?? "curiosity";
+  const share = (q: Quality) => totals[q] / (SCALE[q].length - 1);
+  const ranked = [...QUALITIES].sort(
+    (a, b) => SCALE[b][totals[b]] - SCALE[a][totals[a]] || share(b) - share(a),
+  );
+  const [first, second] = ranked;
 
   return {
-    headline: HEADLINES[topDimension],
-    tags: ranked.slice(0, 3).map((dim) => TAG_LABELS[dim]),
+    title: LEADS[first].title,
+    text: `${LEADS[first].text} ${SECONDS[second]}`,
+    lookFor: LEADS[first].lookFor,
+    tags: ranked.slice(0, 3).map((q) => LABELS[q]),
+    scores: ranked.map((q) => ({ quality: q, label: LABELS[q], score: SCALE[q][totals[q]] })),
   };
 }

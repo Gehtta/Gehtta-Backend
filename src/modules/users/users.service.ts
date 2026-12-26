@@ -6,7 +6,7 @@ import { preparePhoto } from "../../lib/ocr";
 import { checkSlipPhoto, nameParts, ninFingerprint, SlipProblem, SlipResult } from "../../lib/ninSlip";
 import { isAdult, MINIMUM_AGE } from "../../lib/age";
 import { haveBothRevealed } from "../matches/reveal";
-import { deriveHeadlineAndTags, QUIZ_QUESTIONS, scoreQuiz } from "./quiz";
+import { QUIZ_QUESTIONS, styleFor, type StyleResult } from "./quiz";
 
 export async function getMyProfile(userId: string) {
   const user = await db.user.findUnique({ where: { id: userId } });
@@ -60,36 +60,33 @@ export async function submitQuiz(userId: string, answers: Record<string, string>
     );
   }
 
-  let scores;
+  let style: StyleResult;
   try {
-    scores = scoreQuiz(answers);
+    style = styleFor(answers);
   } catch (err) {
     throw new AppError(err instanceof Error ? err.message : "Invalid quiz answers.", 400);
   }
-
-  const { headline, tags } = deriveHeadlineAndTags(scores);
 
   await db.user.update({
     where: { id: userId },
     data: {
       compatibilityAnswers: answers,
-      compatibilityScores: scores as unknown as Prisma.InputJsonValue,
-      compatibilityTags: tags,
+      compatibilityScores: Object.fromEntries(style.scores.map(({ quality, score }) => [quality, score])),
+      compatibilityTags: style.tags,
     },
   });
 
-  return { headline, tags };
+  return style;
 }
 
 export async function getCompatibilityResult(userId: string) {
   const user = await db.user.findUnique({ where: { id: userId } });
-  if (!user || !user.compatibilityScores) {
+  if (!user || !user.compatibilityAnswers) {
     throw new AppError("Quiz not completed yet.", 404);
   }
 
-  const scores = user.compatibilityScores as Record<string, number>;
-  const { headline, tags } = deriveHeadlineAndTags(scores as any);
-  return { headline, tags };
+  // Worked out from the answers each time, so a change to the scoring reaches everyone.
+  return styleFor(user.compatibilityAnswers as Record<string, string>);
 }
 
 const MAX_TRIES_PER_DAY = 5;
