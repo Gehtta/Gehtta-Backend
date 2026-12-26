@@ -20,8 +20,7 @@ Object.assign(process.env, {
   EMAIL_FROM: "Gehtta <test@example.com>",
   DAILY_API_KEY: "test",
   PAYSTACK_SECRET_KEY: "test-paystack",
-  METAMAP_CLIENT_ID: "test",
-  METAMAP_FLOW_ID: "test",
+  PAYMENTS_MODE: process.env.TEST_PAYMENTS_MODE ?? "paystack",
   SKIP_ID_CHECK_FOR_TESTING: "false",
 });
 

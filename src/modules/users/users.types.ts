@@ -28,3 +28,13 @@ export const confirmUploadSchema = z.object({
   folder: z.enum(["profile-photos", "voice-intros"]),
   publicUrl: z.string().url(),
 });
+
+export const verifyNinSchema = z.object({
+  nin: z
+    .string()
+    .transform((value) => value.replace(/[\s-]/g, ""))
+    .refine((value) => /^\d{11}$/.test(value), "a NIN has 11 digits"),
+  slipPhoto: z.string().startsWith("data:image/", "upload a photo of your NIN slip"),
+  // The person must agree before we look at their NIN.
+  consent: z.literal(true, { errorMap: () => ({ message: "please agree to the check first" }) }),
+});

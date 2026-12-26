@@ -145,6 +145,9 @@ model User {
   compatibilityTags    String[]              @default([])
 
   idVerificationStatus IdVerificationStatus  @default(UNSUBMITTED)
+  // One-way fingerprint, so one NIN can't verify two accounts. The NIN itself is never saved.
+  ninHash              String?               @unique
+  ninConsentAt         DateTime?
 
   walletBalanceKobo    Int                   @default(0)
 
@@ -178,7 +181,7 @@ model IdVerificationJob {
   id         String               @id @default(uuid())
   userId     String
   user       User                 @relation(fields: [userId], references: [id])
-  provider   String               @default("metamap")
+  provider   String               @default("nin_slip")
   providerJobId String?
   status     IdVerificationStatus @default(PENDING)
   resultJson Json?

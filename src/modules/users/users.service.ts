@@ -1,9 +1,9 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, User } from "@prisma/client";
 import { db } from "../../db/client";
 import { AppError } from "../../middleware/errorHandler";
 import { getPresignedUploadUrl, UploadFolder } from "../../lib/r2";
-import { getVerificationConfig, interpretVerificationStatus, MetamapWebhookPayload } from "../../lib/metamap";
-import { createNotification } from "../notifications/notifications.service";
+import { preparePhoto } from "../../lib/ocr";
+import { checkSlipPhoto, nameParts, ninFingerprint, SlipProblem, SlipResult } from "../../lib/ninSlip";
 import { isAdult, MINIMUM_AGE } from "../../lib/age";
 import { haveBothRevealed } from "../matches/reveal";
 import { deriveHeadlineAndTags, QUIZ_QUESTIONS, scoreQuiz } from "./quiz";
@@ -12,33 +12,37 @@ export async function getMyProfile(userId: string) {
   const user = await db.user.findUnique({ where: { id: userId } });
   if (!user) throw new AppError("User not found.", 404);
 
-  // Never return passwordHash, otpCodeHash, or refreshTokenHash — this is
-  // the one place that shapes what "my profile" looks like to the frontend.
-  const { passwordHash, otpCodeHash, refreshTokenHash, ...safe } = user;
+  return withoutSecrets(user);
+}
+
+/** The one place that decides what "my profile" looks like to the app. */
+function withoutSecrets(user: User) {
+  const { passwordHash, otpCodeHash, refreshTokenHash, ninHash, ...safe } = user;
   return safe;
 }
 
 export async function updateProfile(userId: string, data: Prisma.UserUpdateInput) {
-  if (data.dateOfBirth instanceof Date) {
-    if (!isAdult(data.dateOfBirth)) {
-      throw new AppError(`You must be ${MINIMUM_AGE} or older to use Gehtta.`, 400);
-    }
+  if (data.dateOfBirth instanceof Date && !isAdult(data.dateOfBirth)) {
+    throw new AppError(`You must be ${MINIMUM_AGE} or older to use Gehtta.`, 400);
+  }
 
-    // Changing your age after the ID check would make the check meaningless.
+  // These two were compared with the NIN slip, so changing them afterwards
+  // would make the check meaningless.
+  if (data.dateOfBirth instanceof Date || typeof data.realName === "string") {
     const current = await db.user.findUnique({ where: { id: userId } });
-    if (
-      current?.idVerificationStatus === "VERIFIED" &&
-      current.dateOfBirth &&
-      current.dateOfBirth.getTime() !== data.dateOfBirth.getTime()
-    ) {
-      throw new AppError("Your date of birth can't be changed after your ID is verified.", 409);
+    if (current?.idVerificationStatus === "VERIFIED") {
+      const birthdayChanged =
+        data.dateOfBirth instanceof Date && data.dateOfBirth.getTime() !== current.dateOfBirth?.getTime();
+      const nameChanged = typeof data.realName === "string" && data.realName !== current.realName;
+      if (birthdayChanged || nameChanged) {
+        throw new AppError("Your real name and date of birth can't be changed after your ID is verified.", 409);
+      }
     }
   }
 
   try {
     const user = await db.user.update({ where: { id: userId }, data });
-    const { passwordHash, otpCodeHash, refreshTokenHash, ...safe } = user;
-    return safe;
+    return withoutSecrets(user);
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       throw new AppError("That secret name is already taken.", 409);
@@ -88,75 +92,91 @@ export async function getCompatibilityResult(userId: string) {
   return { headline, tags };
 }
 
-/**
- * Starts a MetaMap verification. Unlike Smile ID's old synchronous flow,
- * this doesn't verify anything itself — it just marks the job as PENDING
- * and hands back the config the frontend needs to launch MetaMap's SDK
- * widget, which does the actual document/selfie capture. The real result
- * arrives later via handleMetamapWebhook, below.
- */
-export async function startIdVerification(userId: string) {
-  const user = await db.user.findUnique({ where: { id: userId } });
-  if (!user) throw new AppError("User not found.", 404);
-  if (user.idVerificationStatus === "VERIFIED") {
-    throw new AppError("Your ID is already verified.", 409);
-  }
+const MAX_TRIES_PER_DAY = 5;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
-  await db.$transaction([
-    db.user.update({ where: { id: userId }, data: { idVerificationStatus: "PENDING" } }),
-    db.idVerificationJob.create({ data: { userId, status: "PENDING" } }),
-  ]);
+const SLIP_MESSAGES: Record<SlipProblem, string> = {
+  NOT_A_SLIP: "We couldn't read a NIN slip in that photo. Lay it flat in good light and try again.",
+  NIN_NOT_FOUND: "The number you typed doesn't match the slip. Check all 11 digits, or take a clearer photo.",
+  NAME_MISMATCH: "The name on the slip doesn't match your profile. Your real name must be spelled as it is on your NIN.",
+  DATE_OF_BIRTH_MISMATCH: "The date of birth on the slip doesn't match your profile.",
+};
 
-  return getVerificationConfig(userId);
+/** Turns the uploaded photo into a cleaned-up picture, refusing anything that isn't one. */
+async function decodeSlipPhoto(dataUrl: string): Promise<Buffer> {
+  const upload = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+  if (upload.length > MAX_IMAGE_BYTES) throw new AppError("That photo is too large. The limit is 8 MB.", 413);
+  const photo = await preparePhoto(upload);
+  if (!photo) throw new AppError("Upload a JPG or PNG photo of your NIN slip.", 400);
+  return photo;
 }
 
 /**
- * Called by the webhook route once MetaMap finishes processing a
- * verification (seconds to minutes later, sometimes longer if it needs
- * manual review). Matches the result back to a user via the metadata
- * that was attached when the verification started.
+ * Our own ID check, with no outside service. Reads the photo of the NIN slip
+ * on this server and compares it with the profile: the number, the name, and
+ * the date of birth when the slip shows one.
+ *
+ * What it can't do is ask NIMC whether the slip is genuine, so an edited slip
+ * can pass. NIMC only allows that lookup through its approved partners.
+ *
+ * The photo lives in memory while it's read and is then gone. Neither it nor
+ * the NIN is ever saved or logged.
  */
-export async function handleMetamapWebhook(payload: MetamapWebhookPayload) {
-  const userId = payload.metadata?.userId;
-  if (!userId) {
-    console.error("MetaMap webhook missing metadata.userId — can't match to a user:", payload);
-    return;
+export async function verifyNinSlip(userId: string, nin: string, slipPhoto: string) {
+  const user = await db.user.findUnique({ where: { id: userId } });
+  if (!user) throw new AppError("User not found.", 404);
+  if (user.idVerificationStatus === "VERIFIED") throw new AppError("Your ID is already verified.", 409);
+  if (!user.realName || nameParts(user.realName).length < 2) {
+    throw new AppError("Add your full real name to your profile first, as it appears on your NIN.", 400);
   }
+  if (!user.dateOfBirth) throw new AppError("Add your date of birth to your profile first.", 400);
 
-  const status = interpretVerificationStatus(payload);
-
-  const job = await db.idVerificationJob.findFirst({
-    where: { userId, status: "PENDING" },
-    orderBy: { createdAt: "desc" },
+  const triesToday = await db.idVerificationJob.count({
+    where: { userId, createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
   });
-
-  await db.$transaction([
-    db.user.update({ where: { id: userId }, data: { idVerificationStatus: status } }),
-    ...(job
-      ? [
-          db.idVerificationJob.update({
-            where: { id: job.id },
-            data: {
-              status,
-              providerJobId: payload.verification?.id,
-              resultJson: payload as unknown as Prisma.InputJsonValue,
-            },
-          }),
-        ]
-      : []),
-  ]);
-
-  if (status !== "PENDING") {
-    await createNotification({
-      userId,
-      type: "GENERAL",
-      title: status === "VERIFIED" ? "ID verified" : "ID verification needs another look",
-      body:
-        status === "VERIFIED"
-          ? "Your ID has been verified. You're all set to continue."
-          : "We couldn't verify your ID automatically. Please try again or contact support.",
-    });
+  if (triesToday >= MAX_TRIES_PER_DAY) {
+    throw new AppError("You've tried a few times today. Please try again tomorrow.", 429);
   }
+  const photo = await decodeSlipPhoto(slipPhoto);
+
+  // Saved before reading, so repeated tries count even if they're sent together.
+  const job = await db.idVerificationJob.create({ data: { userId } });
+
+  const finish = (status: "VERIFIED" | "FAILED", resultJson: Prisma.InputJsonValue, extra = {}) =>
+    db.$transaction([
+      db.user.update({ where: { id: userId }, data: { idVerificationStatus: status, ...extra } }),
+      db.idVerificationJob.update({ where: { id: job.id }, data: { status, resultJson } }),
+    ]);
+
+  let result: SlipResult;
+  try {
+    result = await checkSlipPhoto(photo, { nin, realName: user.realName, dateOfBirth: user.dateOfBirth });
+  } catch (err) {
+    console.error("NIN slip reader failed:", err instanceof Error ? err.message : err);
+    // Our fault, not theirs, so it doesn't use up a try.
+    await db.idVerificationJob.delete({ where: { id: job.id } });
+    throw new AppError("We couldn't read the photo just now. Please try again in a minute.", 503);
+  }
+
+  if (!result.ok) {
+    await finish("FAILED", { reason: result.reason });
+    throw new AppError(SLIP_MESSAGES[result.reason], 422);
+  }
+
+  try {
+    await finish(
+      "VERIFIED",
+      { dateOfBirthSeen: result.dateOfBirthSeen },
+      { ninHash: ninFingerprint(nin), ninConsentAt: new Date() }
+    );
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      await finish("FAILED", { reason: "NIN_ALREADY_USED" });
+      throw new AppError("This NIN has already been used to verify a Gehtta account.", 409);
+    }
+    throw err;
+  }
+  return { status: "VERIFIED" as const };
 }
 
 export async function getIdVerificationStatus(userId: string) {

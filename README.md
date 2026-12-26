@@ -2,7 +2,7 @@
 
 Express + TypeScript + Prisma. Everything runs on Railway except the
 services that inherently need to be external: Daily.co (calls), Paystack
-(payments), MetaMap (ID verification), Resend (email/OTP/notifications),
+(payments), Resend (email/OTP/notifications),
 and Cloudflare R2 (file storage — Railway has no built-in object storage).
 
 ## What's built
@@ -12,7 +12,7 @@ Every module the frontend needs, built in the same order as the screens:
 | Module | Covers |
 |---|---|
 | **Auth** | Signup, email OTP verify, login, forgot/reset password, refresh, logout |
-| **Users/Profile** | Profile fields, compatibility quiz submission, ID verification (MetaMap), photo + voice intro upload (R2 presigned URLs) |
+| **Users/Profile** | Profile fields, compatibility quiz submission, our own NIN slip check, photo + voice intro upload (R2 presigned URLs) |
 | **Events** | Create/host (one-per-month + even-seat rule enforced), browse (with Match-Make eligibility filtering), join (waiting room vs. live rating session based on timing), submit ratings, automatic mutual-match detection |
 | **Matches** | List matches, propose/accept a call time, Daily.co room creation, reveal, the post-call Match/Pop decision |
 | **Dates** | Restaurant/reservation proposal, per-person wallet-based confirmation (5-day window), cancellation with refunds |
@@ -34,7 +34,7 @@ Every module the frontend needs, built in the same order as the screens:
    ```
    `DATABASE_URL`, `JWT_ACCESS_SECRET`/`JWT_REFRESH_SECRET`, and
    `RESEND_API_KEY` are required to boot at all. Everything else
-   (R2, MetaMap, Paystack, Daily.co) is a `"PLACEHOLDER"` by design —
+   (R2, Paystack, Daily.co) is a `"PLACEHOLDER"` by design —
    the app starts fine without them, and each feature that needs one
    throws a clear, specific error the moment it's actually called
    without a real key, instead of a confusing SDK crash. Swap in your
@@ -86,7 +86,8 @@ src/
 │   ├── r2.ts                    # Cloudflare R2 presigned uploads
 │   ├── paystack.ts               # top-up initialization, verification, webhook signature check
 │   ├── daily.ts                   # call room + meeting token creation
-│   ├── metamap.ts                  # ID verification config + webhook
+│   ├── ocr.ts                      # reads text from a photo, on this server
+│   ├── ninSlip.ts                  # compares a NIN slip with the profile
 │   ├── age.ts                      # 18+ rule
 │   └── access.ts                   # who may host, join and rate (18+ and ID verified)
 ├── middleware/
@@ -118,6 +119,23 @@ Tests need their own empty Postgres database. Never point them at your real one.
 These commands are for Mac, Linux or Git Bash on Windows. Daily, Paystack and
 email are faked in tests, so no calls, charges or emails are made.
 
+## Test payments
+
+With `PAYMENTS_MODE="instant"` (the default until a live Paystack key is added)
+every top-up and payment succeeds and no real money moves. The app refuses to
+start with instant payments and a live key together.
+
+Before taking real money: run `npm run job:clear-test-money` once to empty the
+test wallets, then set `PAYMENTS_MODE="paystack"` and add your live keys.
+
+## The NIN check
+
+`POST /api/users/me/id-verification` with `{ nin, slipPhoto, consent: true }`,
+where `slipPhoto` is the picture as a data URL (JPG, PNG or WebP, up to 8 MB).
+It answers straight away: `200 { status: "VERIFIED" }`, or an error the app can
+show as it is. Five tries a day. The photo and the NIN are never saved. Only a
+one-way fingerprint is kept, so one NIN can't open two accounts.
+
 ## Rules the backend enforces
 
 - **Refunds** return exactly what each person paid. Once anyone has paid, the
@@ -127,15 +145,18 @@ email are faked in tests, so no calls, charges or emails are made.
 - **Private choices** stay private. A call includes `iRevealed`,
   `bothRevealed` and `myDecision`, never the other person's answer on its own.
 - **Hosting, joining and rating** need an adult (18+) with a verified ID. To
-  test locally before MetaMap is set up, put `SKIP_ID_CHECK_FOR_TESTING="true"`
+  test locally without a NIN slip, put `SKIP_ID_CHECK_FOR_TESTING="true"`
   in your `.env`. The app refuses to start with that on in production.
 
 ## Honest gaps — not done yet, worth knowing about
 
-- **MetaMap's webhook format is unconfirmed.** The header name and status
-  words in `src/lib/metamap.ts` are a best guess until a real webhook arrives.
-  Nobody can join events until this works, so test it early. The date of birth
-  is also typed in by the user and not yet compared with the one on their ID.
+- **The NIN check can't tell a genuine slip from an edited one.** Only NIMC's
+  database can, and private companies reach that through a NIMC approved
+  verification partner. Treat today's check as good enough for testing, not as
+  proof of identity.
+- **The slip reader has only been tried on mock slips.** Try it with real slips
+  of each kind (long paper slip, plastic style card, NIMC app) before launch. It needs
+  about 500 MB of memory, so give the Railway service at least 1 GB.
 - **Restaurant prices come from the app user**, and both people are charged
   the same amount. The 70/30 split and real restaurants are still to be built.
 - **Match/Pop mutual-rating threshold** (7/10, in `events.service.ts`) is a

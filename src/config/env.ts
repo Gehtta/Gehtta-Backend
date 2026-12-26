@@ -26,19 +26,19 @@ const envSchema = z.object({
   R2_BUCKET_NAME: z.string().default("gehtta-uploads"),
   R2_PUBLIC_URL: z.string().default("PLACEHOLDER"),
 
-  // --- MetaMap (ID verification) ---
-  // Client ID + secret come from MetaMap's dashboard immediately on signup.
-  // Flow ID comes from creating a "Flow" (verification policy) in their
-  // dashboard. Webhook secret is one YOU set when configuring the webhook
-  // URL under Integration -> Webhooks — it doesn't exist until you do that.
-  METAMAP_CLIENT_ID: z.string().default("PLACEHOLDER"),
-  METAMAP_CLIENT_SECRET: z.string().default("PLACEHOLDER"),
-  METAMAP_FLOW_ID: z.string().default("PLACEHOLDER"),
-  METAMAP_WEBHOOK_SECRET: z.string().default("PLACEHOLDER"),
+  // --- NIN check ---
+  // Used to turn a NIN into a one-way fingerprint. Optional: falls back to
+  // JWT_REFRESH_SECRET. Once real people have verified, never change it.
+  NIN_HASH_SECRET: z.string().default(""),
 
   // --- Paystack (payments/wallet) ---
   PAYSTACK_SECRET_KEY: z.string().default("PLACEHOLDER"),
   PAYSTACK_PUBLIC_KEY: z.string().default("PLACEHOLDER"),
+
+  // "instant": every payment succeeds straight away and no real money moves.
+  // "paystack": real checkout through Paystack.
+  // Left empty, it is instant until a live Paystack key is added.
+  PAYMENTS_MODE: z.enum(["", "instant", "paystack"]).default(""),
 
   // --- Daily.co (voice/video calls) ---
   DAILY_API_KEY: z.string().default("PLACEHOLDER"),
@@ -48,7 +48,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   CLIENT_URL: z.string().default("http://localhost:3000"),
 
-  // Lets you test events locally before MetaMap is set up. The 18+ rule still
+  // Lets you test events locally without a NIN slip. The 18+ rule still
   // applies. The app refuses to start with this on in production.
   SKIP_ID_CHECK_FOR_TESTING: z
     .enum(["true", "false"])
@@ -57,6 +57,9 @@ const envSchema = z.object({
 }).refine((e) => !(e.SKIP_ID_CHECK_FOR_TESTING && e.NODE_ENV === "production"), {
   message: "SKIP_ID_CHECK_FOR_TESTING can't be true in production",
   path: ["SKIP_ID_CHECK_FOR_TESTING"],
+}).refine((e) => !(e.PAYMENTS_MODE === "instant" && e.PAYSTACK_SECRET_KEY.startsWith("sk_live_")), {
+  message: 'PAYMENTS_MODE can\'t be "instant" with a live Paystack key, or people would get free money',
+  path: ["PAYMENTS_MODE"],
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -68,6 +71,11 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
+
+/** True while testing: every payment succeeds and no real money moves. */
+export const paymentsAreInstant =
+  env.PAYMENTS_MODE === "instant" ||
+  (env.PAYMENTS_MODE === "" && !env.PAYSTACK_SECRET_KEY.startsWith("sk_live_"));
 
 /** Throws a clear error if a placeholder key is used for a real call, instead of a confusing third-party API failure. */
 export function requireConfigured(value: string, name: string): string {

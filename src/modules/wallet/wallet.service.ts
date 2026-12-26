@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { Prisma } from "@prisma/client";
 import { db } from "../../db/client";
+import { paymentsAreInstant } from "../../config/env";
 import { AppError } from "../../middleware/errorHandler";
 import { initializeTransaction, verifyTransaction } from "../../lib/paystack";
 import { createNotification } from "../notifications/notifications.service";
@@ -22,6 +23,11 @@ export async function initiateTopup(userId: string, amountKobo: number) {
   const user = await db.user.findUnique({ where: { id: userId } });
   if (!user) throw new AppError("User not found.", 404);
 
+  if (paymentsAreInstant) {
+    const reference = await db.$transaction((tx) => addTestMoney(tx, userId, amountKobo));
+    return { status: "SUCCESS" as const, authorizationUrl: null, reference };
+  }
+
   const reference = `topup-${userId}-${crypto.randomUUID()}`;
 
   await db.walletTransaction.create({
@@ -40,7 +46,21 @@ export async function initiateTopup(userId: string, amountKobo: number) {
     reference,
   });
 
-  return { authorizationUrl: authorization_url, reference };
+  // The app sends the person to authorizationUrl to pay.
+  return { status: "PENDING" as const, authorizationUrl: authorization_url, reference };
+}
+
+/** Pretend money, used only while payments are instant. Marked so it can be cleared before launch. */
+async function addTestMoney(tx: Prisma.TransactionClient, userId: string, amountKobo: number) {
+  await tx.user.update({
+    where: { id: userId },
+    data: { walletBalanceKobo: { increment: amountKobo } },
+  });
+  const reference = `test-topup-${userId}-${crypto.randomUUID()}`;
+  await tx.walletTransaction.create({
+    data: { userId, type: "TOPUP", amountKobo, reference, status: "SUCCESS", metadata: { test: true } },
+  });
+  return reference;
 }
 
 /**
@@ -108,6 +128,14 @@ export async function debitWallet(
   amountKobo: number,
   reason: string
 ) {
+  if (paymentsAreInstant) {
+    // Testing: never let an empty wallet stop anyone, just fill the gap.
+    const [user] = await tx.$queryRaw<{ walletBalanceKobo: number }[]>`
+      SELECT "walletBalanceKobo" FROM "users" WHERE "id" = ${userId} FOR UPDATE`;
+    const missing = amountKobo - (user?.walletBalanceKobo ?? 0);
+    if (missing > 0) await addTestMoney(tx, userId, missing);
+  }
+
   const charged = await tx.user.updateMany({
     where: { id: userId, walletBalanceKobo: { gte: amountKobo } },
     data: { walletBalanceKobo: { decrement: amountKobo } },

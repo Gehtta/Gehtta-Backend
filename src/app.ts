@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
 import { env } from "./config/env";
+import { requireAuth } from "./middleware/requireAuth";
 import { errorHandler } from "./middleware/errorHandler";
 import { authLimiter } from "./middleware/rateLimit";
 import { authRouter } from "./modules/auth/auth.routes";
@@ -14,6 +15,10 @@ import { notificationsRouter } from "./modules/notifications/notifications.route
 export const app = express();
 
 app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
+
+// The NIN slip photo is the only large thing sent through this server, so only
+// that one address accepts a big request, and only from someone signed in.
+app.post("/api/users/me/id-verification", requireAuth, express.json({ limit: "12mb" }));
 
 // Captures the raw request body alongside the parsed JSON — the Paystack
 // webhook needs the exact raw bytes to verify its signature; parsed JSON

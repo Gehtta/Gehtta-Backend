@@ -264,6 +264,6 @@ describe("6. Only verified adults can meet people", () => {
     const verified = await createUser();
     assert.equal((await api("PATCH", "/users/me", verified.id, { dateOfBirth: day(yearsAgo(40)) })).status, 409);
     assert.equal((await api("PATCH", "/users/me", verified.id, { bio: "Hi" })).status, 200);
-    assert.equal((await api("POST", "/users/me/id-verification/start", verified.id)).status, 409);
+    assert.equal((await api("PATCH", "/users/me", verified.id, { realName: "Someone Else" })).status, 409);
   });
 });
